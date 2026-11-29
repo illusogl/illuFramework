@@ -10,6 +10,7 @@
 | [`com.illu.ui`](./com.illu.ui) | `UIManager + BasePanel`：Canvas 常驻、面板字典、淡入淡出 | `com.illu.managerofmanagers` |
 | [`com.illu.audio`](./com.illu.audio) | `AudioManager`：音频库异步预加载、BGM 淡入淡出、12 路 SFX、UI 和 3D 音效 | `com.illu.managerofmanagers`、`com.illu.assetload` |
 | [`com.illu.input`](./com.illu.input) | `InputManager` 管理玩法动作、键鼠与手柄方案、改键和按键提示 | `com.illu.managerofmanagers`、`com.unity.inputsystem` |
+| [`com.illu.camera`](./com.illu.camera) | `CameraManager`：虚拟机位切换、临时机位与 Timeline 播放 | `com.illu.managerofmanagers`、`com.unity.cinemachine` |
 
 ## 安装（Unity 6）
 
@@ -27,6 +28,7 @@ https://github.com/illusogl/illuFramework.git?path=/com.illu.json
 https://github.com/illusogl/illuFramework.git?path=/com.illu.ui
 https://github.com/illusogl/illuFramework.git?path=/com.illu.audio
 https://github.com/illusogl/illuFramework.git?path=/com.illu.input
+https://github.com/illusogl/illuFramework.git?path=/com.illu.camera
 ```
 
 通过 Git 安装时，在项目的 `manifest.json` 中为每个依赖包单独登记地址。 [Unity Git 依赖说明](https://docs.unity.com/en-us/engine/6000.0/manual/packages-list/upm-git)
@@ -97,6 +99,12 @@ CombatManager.Instance.SetActive(true);    // OnActivate；不会重新 OnInit
 - 不销毁实例、不摘注册表、不重新 `OnInit`；
 - `SetActive` 幂等，可来回多次；
 - **只影响自己**，不传播给其它 Manager（需要"一关一片"时用分组，不动这里）。
+
+## com.illu.camera 用法速览
+
+在 Hub 注册 `CameraManager.Instance`（Order 25）。场景用 `CameraRig` 绑定 Brain、默认机位和可切换的机位。运行时按 ID 调用 `SwitchTo` 或 `UseTemporaryCamera`，演出调用 `PlayTimeline`。
+
+[相机组接入方法、类图与流程图](docs/cameramanager/CameraManager.md)
 
 ## com.illu.json / com.illu.ui 用法速览
 

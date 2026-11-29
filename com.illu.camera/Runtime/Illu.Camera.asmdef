@@ -1,0 +1,9 @@
+{
+    "name": "Illu.Camera",
+    "rootNamespace": "Illu.Camera",
+    "references": [
+        "ManagerOfManagers.Core",
+        "Unity.Cinemachine"
+    ],
+    "autoReferenced": true
+}
