@@ -5,35 +5,30 @@ using UnityEngine;
 
 namespace Illu.Json
 {
-    /// <summary>
-    /// 序列化和反序列化Json时  使用的是哪种方案
-    /// </summary>
+    /// <summary>选择读写 JSON 时使用的序列化方式。</summary>
     public enum JsonType
     {
         JsonUtlity,
         LitJson,
     }
 
-    /// <summary>
-    /// Json数据管理类 主要用于进行 Json的序列化存储到硬盘 和 反序列化从硬盘中读取到内存中
-    /// <para>
-    /// 适配 MoM：基类提供 Instance（首次访问才创建）。
-    /// Order = 10：数据层最先初始化，任何依赖存档的 Manager 都排在它后面。
-    /// </para>
-    /// </summary>
+    /// <summary>将游戏数据保存为 JSON，并从现有存档恢复数据对象。</summary>
     public class JsonManager : Singleton<JsonManager>
     {
+        /// <summary>由 Singleton 创建存档管理器。</summary>
         private JsonManager() { }
 
-        /// <summary>数据层最先初始化。</summary>
+        /// <summary>把依赖存档的 Manager 排在 JSON 管理器之后。</summary>
         public override int Order => 10;
 
-        //存储Json数据 序列化
+        #region 存档读写
+        /// <summary>将数据序列化并写到 Unity 的持久化数据目录。</summary>
+        /// <param name="data">要保存的数据对象。</param>
+        /// <param name="fileName">存档名称，省略 .json 后缀。</param>
+        /// <param name="type">序列化方式，默认为 LitJson。</param>
         public void SaveData(object data, string fileName, JsonType type = JsonType.LitJson)
         {
-            //确定存储路径
             string path = Application.persistentDataPath + "/" + fileName + ".json";
-            //序列化 得到Json字符串
             string jsonStr = "";
             switch (type)
             {
@@ -44,27 +39,25 @@ namespace Illu.Json
                     jsonStr = JsonMapper.ToJson(data);
                     break;
             }
-            //把序列化的Json字符串 存储到指定路径的文件中
+
             File.WriteAllText(path, jsonStr);
         }
 
-        //读取指定文件中的 Json数据 反序列化
+        /// <summary>先读取 StreamingAssets 下的同名文件，再尝试持久化数据目录。</summary>
+        /// <typeparam name="T">要恢复的存档类型。</typeparam>
+        /// <param name="fileName">存档名称，省略 .json 后缀。</param>
+        /// <param name="type">反序列化方式，需与文件的写入方式匹配。</param>
+        /// <returns>读取到的数据对象。两个目录都找不到该文件时返回新对象。</returns>
         public T LoadData<T>(string fileName, JsonType type = JsonType.LitJson) where T : new()
         {
-            //确定从哪个路径读取
-            //首先先判断 默认数据文件夹中是否有我们想要的数据 如果有 就从中获取
             string path = Application.streamingAssetsPath + "/" + fileName + ".json";
-            //先判断 是否存在这个文件
-            //如果不存在默认文件 就从 读写文件夹中去寻找
-            if(!File.Exists(path))
+            // 缺少内置文件时，再查可写的存档目录。
+            if (!File.Exists(path))
                 path = Application.persistentDataPath + "/" + fileName + ".json";
-            //如果读写文件夹中都还没有 那就返回一个默认对象
             if (!File.Exists(path))
                 return new T();
 
-            //进行反序列化
             string jsonStr = File.ReadAllText(path);
-            //数据对象
             T data = default(T);
             switch (type)
             {
@@ -76,8 +69,8 @@ namespace Illu.Json
                     break;
             }
 
-            //把对象返回出去
             return data;
         }
+        #endregion
     }
 }

@@ -98,12 +98,12 @@ flowchart TB
 
 | 调用 | 首版约定 |
 | --- | --- |
-| `BindRig(rig)` | Hub 初始化后由场景入口调用。一次绑定一套配置和一个 Brain。同一次绑定内机位 ID 唯一，默认机位必须存在。校验通过才建立绑定。场景退出时释放它。 |
+| `BindRig(rig)` | Hub 初始化后由场景入口调用。一次绑定一套配置和一个 Brain。同一次绑定内机位 ID 唯一，默认机位必须已经登记、可用并能交给这个 Brain 出画。其他机位在选中时再检查。场景退出时释放它。 |
 | `SwitchTo(cameraId)` | 接受到有效 ID 就更新常用机位。临时镜头或演出期间也能更新。返回成功表示请求已接受，Brain 随后按配置混合。 |
 | `UseTemporaryCamera(cameraId)` | 首版只借出一个临时机位。释放句柄时结束本次借用。演出中临时机位仍可持有或释放，交还画面时以它是否仍有效为准。 |
 | `PlayTimeline(director)` | 调用方传入已配好轨道与引用的 Director。首版同时只播放一段。由本次句柄停止或观察结束，结束信号在清理完本次播放后发出。 |
 
-- 切镜入口统一查字典。缺机位、重复 ID、没有绑定或对应席位已被占用时，返回失败并保留当前状态。SwitchTo 返回 false，其他入口返回 null。
+- 机位 ID 按原样查字典，空格和大小写都算在内。缺机位、重复 ID、没有绑定或对应席位已被占用时，返回失败并保留当前状态。SwitchTo 返回 false，其他入口返回 null。
 - 改优先级时保存机位原来的设置。切走或解绑时恢复。Brain 继续使用项目配置的默认混合和指定机位混合。
 - 演出用一次性播放配置，播完时交还画面。镜头轨没有生效片段时，Brain 从临时机位和当前常用机位中选取。主动停止、自然结束和场景退出共用一条清理路径。旧句柄重复释放不会影响后续调用。 [Unity · Timeline 与 Cinemachine](https://docs.unity3d.com/Packages/com.unity.cinemachine@6.6/manual/concept-timeline.html)
 
@@ -119,5 +119,6 @@ flowchart TB
 ## 阅读顺序
 
 1. [CameraRig.cs](../../com.illu.camera/Runtime/CameraRig.cs) 看场景怎么提供 Brain、默认机位和机位列表。
-2. [CameraManager.cs](../../com.illu.camera/Runtime/CameraManager.cs) 从 BindRig 开始，接着看 SwitchTo、UseTemporaryCamera 和 PlayTimeline。
-3. [CameraHandles.cs](../../com.illu.camera/Runtime/CameraHandles.cs) 看怎么解除相机组绑定、归还临时机位和等待演出结束。
+2. [CameraManager.cs](../../com.illu.camera/Runtime/CameraManager.cs) 从 BindRig 开始，接着看 SwitchTo 和 UseTemporaryCamera，最后读 ApplyCameraSelection 和 SetPreferredCamera。
+3. [CameraManager.Timeline.cs](../../com.illu.camera/Runtime/CameraManager.Timeline.cs) 从 PlayTimeline 开始，接着看 StopSequence、UpdateTimeline 和 FinishSequence。它和 CameraManager.cs 是同一个类的两部分。
+4. [CameraHandles.cs](../../com.illu.camera/Runtime/CameraHandles.cs) 看怎么解除相机组绑定、归还临时机位和等待演出结束。

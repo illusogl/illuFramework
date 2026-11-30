@@ -1,37 +1,23 @@
 namespace ManagerOfManagers.Core
 {
-    /// <summary>
-    /// 管理器通用接口
-    /// </summary>
+    /// <summary>定义 Hub 调度 Manager 时使用的顺序和回调。</summary>
     public interface IManager
     {
-        /// <summary>
-        /// 驱动顺序 用于给ManagerHub管理调用顺序 升序调用Oninit 降序调用OnDispose
-        /// </summary>
+        /// <summary>初始化和更新按此值升序执行，释放时按降序执行。</summary>
         int Order { get; }
 
-        /// <summary>
-        /// 初始化函数 让ManagerHub执行初始化管理器的方法
-        /// </summary>
+        /// <summary>由 Hub 在启动时调用，准备更新所需的数据和资源。</summary>
         void OnInit();
 
-        /// <summary>
-        /// 模拟Update 每帧调用管理器 让Managerhub每隔一定的间隔时间（dt）就执行的函数
-        /// </summary>
-        /// <param name="dt">间隔时间 单位ms</param>
+        /// <summary>由 Hub 在每帧的 Update 阶段调用。</summary>
+        /// <param name="dt">上一帧到当前帧的时间间隔，单位为秒。</param>
         void OnTick(float dt);
 
-        /// <summary>
-        /// 模拟LateUpdate 每帧调用管理器 让Managerhub每隔一定的间隔时间（dt）就执行的函数
-        /// 执行一定是放在Update后执行
-        /// </summary>
-        /// <param name="dt">间隔时间</param>
+        /// <summary>由 Hub 在每帧的 LateUpdate 阶段调用。</summary>
+        /// <param name="dt">上一帧到当前帧的时间间隔，单位为秒。</param>
         void OnLateTick(float dt);
 
-        /// <summary>
-        /// 销毁函数 让ManagerHub执行销毁管理器的方法
-        /// </summary>
+        /// <summary>由 Hub 在退出时调用，释放 Manager 使用的资源。</summary>
         void OnDispose();
     }
 }
-

@@ -1,20 +1,22 @@
 # illuFramework
 
-我的 Unity 个人框架仓库。多包布局：一个模块一个 UPM 包，全部从本仓库安装。
+我的 Unity 个人框架。每个模块对应一个 UPM 包，功能包使用 `com.illu.managerofmanagers`（下文称 Core）提供的 Manager 生命周期。
 
-| 包 | 说明 | 依赖 |
-| --- | --- | --- |
-| [`com.illu.managerofmanagers`](./com.illu.managerofmanagers) | 基础设施：统一纯 C# 与 MonoBehaviour 单例的获取方式与生命周期驱动 | 无 |
-| [`com.illu.assetload`](./com.illu.assetload) | `AssetLoadManager`：Resources 单项与批量加载，场景同步和异步加载 | `com.illu.managerofmanagers` |
-| [`com.illu.json`](./com.illu.json) | `JsonManager`：存档序列化/反序列化（内置 LitJson） | `com.illu.managerofmanagers` |
-| [`com.illu.ui`](./com.illu.ui) | `UIManager + BasePanel`：Canvas 常驻、面板字典、淡入淡出 | `com.illu.managerofmanagers` |
-| [`com.illu.audio`](./com.illu.audio) | `AudioManager`：音频库异步预加载、BGM 淡入淡出、12 路 SFX、UI 和 3D 音效 | `com.illu.managerofmanagers`、`com.illu.assetload` |
-| [`com.illu.input`](./com.illu.input) | `InputManager` 管理玩法动作、键鼠与手柄方案、改键和按键提示 | `com.illu.managerofmanagers`、`com.unity.inputsystem` |
-| [`com.illu.camera`](./com.illu.camera) | `CameraManager`：虚拟机位切换、临时机位与 Timeline 播放 | `com.illu.managerofmanagers`、`com.unity.cinemachine` |
+| 包 | Order | 功能 | 依赖 |
+| --- | ---: | --- | --- |
+| [`com.illu.managerofmanagers`](./com.illu.managerofmanagers) | — | 统一登记、初始化、更新和释放 Manager，提供纯 C# 与 MonoBehaviour 单例 | 无 |
+| [`com.illu.assetload`](./com.illu.assetload) | 5 | `AssetLoadManager` 提供 Resources 单项、批量加载及场景加载 | `Core` |
+| [`com.illu.json`](./com.illu.json) | 10 | `JsonManager` 读写 JSON 存档，内置 LitJson | `Core` |
+| [`com.illu.input`](./com.illu.input) | 16（默认） | `InputManager` 管理玩法动作、控制方案、改键和按键提示 | `Core`、Input System |
+| [`com.illu.audio`](./com.illu.audio) | 18 | `AudioManager` 加载音频库，播放 BGM、战斗音效和 UI 音效 | `Core`、`com.illu.assetload` |
+| [`com.illu.ui`](./com.illu.ui) | 20 | `UIManager` 管理跨场景 Canvas、面板实例和显隐 | `Core` |
+| [`com.illu.camera`](./com.illu.camera) | 25 | `CameraManager` 管理常用机位、临时镜头和 Timeline 演出 | `Core`、Cinemachine、Director 模块 |
 
 ## 安装（Unity 6）
 
-`Window → Package Manager → + → Add package from git URL`，按依赖顺序添加。使用音频包时，先添加 Core，再添加资源加载包，最后添加音频包。使用输入包时，先添加 Core，再添加输入包。输入包要求 Unity 6000.6，UPM 会解析 Input System 1.20.0 依赖。
+在 `Window → Package Manager → + → Add package from git URL` 按依赖顺序安装。先装 Core。使用音频时，先装资源加载包，再装音频包。本地开发可选 `Add package from disk`，打开对应包目录下的 `package.json`。
+
+输入和相机包要求 Unity 6000.6。输入包声明 Input System 1.20.0，相机包声明 Cinemachine 6.6.0 和 Unity 内置的 Director 模块。其他包要求 Unity 6000.0。
 
 ```
 # 基础包（必装）
@@ -41,7 +43,7 @@ https://github.com/illusogl/illuFramework.git?path=/com.illu.camera
 "com.illu.audio": "https://github.com/illusogl/illuFramework.git?path=/com.illu.audio"
 ```
 
-要求：机器装有 git；仓库公开，无需凭证。
+通过 Git URL 安装需要本机已安装 Git。
 
 ## 开发顺序
 
@@ -49,75 +51,64 @@ https://github.com/illusogl/illuFramework.git?path=/com.illu.camera
 
 如果某个 Manager 缺少可复用的底层能力，先指出具体缺口和调用场景，再确定是否独立成组件。
 
+阅读 Manager 源码时，先看状态字段和 `Manager 生命周期`，再按 `#region` 跳到资源加载、音频播放、改键等入口。公开方法的中文 XML 注释说明参数和返回值。
+
 ## com.illu.managerofmanagers 用法速览
 
+在启动场景中放置一个派生的 `GameHub`。在 `RegisterManagers()` 中登记游戏用到的 Manager。纯 C# Manager 可继承 `Singleton<T>`，场景组件可继承 `MonoSingleton<T>`。需要由游戏传入配置时，可直接实现 `IManager`，例如输入模块。
+
 ```csharp
-// 1. 纯 C# Manager
-public sealed class AudioManager : Singleton<AudioManager>
+using ManagerOfManagers.Core;
+
+public sealed class SampleManager : Singleton<SampleManager>
 {
-    AudioManager() { }                       // 私有构造
-    public override int Order => 20;        // Order 必须唯一，忘了写编译不过
+    private SampleManager() { }
+
+    public override int Order => 40;
 }
 
-// 2. MonoBehaviour Manager（场景里手动挂一个）
 public sealed class SampleSceneManager : MonoSingleton<SampleSceneManager>
 {
-    public override int Order => 30;
-    protected override void Awake() { base.Awake(); /* 只做身份相关 */ }
+    public override int Order => 50;
 }
 
-// 3. 唯一注册表：派生一个 Hub 挂到启动场景
 public sealed class GameHub : ManagerHub
 {
     protected override void RegisterManagers()
     {
-        Register(AudioManager.Instance);
+        Register(SampleManager.Instance);
         Register(SampleSceneManager.Instance);
     }
 }
 ```
 
-规则要点：
+- 把 `GameHub` 和需要注册的 `SampleSceneManager` 挂到启动场景的活动对象上。`Awake` 确立单例身份，Hub 在 `Start` 阶段登记和初始化。游戏子类覆写 `Start()` 时，先调 `base.Start()`，再读设置或发起资源预加载。
+- Hub 按 `Order` 升序调用 `OnInit`、`OnTick` 和 `OnLateTick`，销毁时逆序调用 `OnDispose`。两个不同实例使用同一个 `Order` 时，Hub 记录错误并保留先登记的一项。
+- 已登记的 Manager 由 Hub 的每帧更新统一驱动。`OnTick(float dt)` 和 `OnLateTick(float dt)` 的时间间隔单位都是秒。
 
-- 注册表**拓扑固定**：`Register` 是 `protected`，只允许出现在 `RegisterManagers()`；
-- `Order` 升序初始化 / 升序 Tick、**降序 Dispose**，同 Order 冲突会直接报错；
-- 两段启动：`Awake` 只确身份，注册和 `OnInit` 在 `Start`（所有 `Awake` 已结束）；
-- 全项目只有 Hub 一个 `Update` / `LateUpdate`；
-- Editor 工具在独立程序集（`includePlatforms: ["Editor"]`），不进打包清单。
+### 激活与失活
 
-### 激活 / 失活（方案 A：自门控）
-
-Manager 常驻注册，但可以暂时不参与逻辑：
-
-```csharp
-CombatManager.Instance.SetActive(false);   // 只改标志 + 调 OnDeactivate
-CombatManager.Instance.SetActive(true);    // OnActivate；不会重新 OnInit
-```
-
-约定：在 `OnTick` 首行检查 `IsActive`，失活期间直接 `return`。
-
-- 不销毁实例、不摘注册表、不重新 `OnInit`；
-- `SetActive` 幂等，可来回多次；
-- **只影响自己**，不传播给其它 Manager（需要"一关一片"时用分组，不动这里）。
+两个单例基类提供 `SetActive(bool)`。状态实际变化时触发一次 `OnActivate` 或 `OnDeactivate`。需要暂停自身工作的 Manager，在对应更新回调中检查 `IsActive`。恢复时沿用原实例和已初始化的数据。
 
 ## com.illu.camera 用法速览
 
-在 Hub 注册 `CameraManager.Instance`（Order 25）。场景用 `CameraRig` 绑定 Brain、默认机位和可切换的机位。运行时按 ID 调用 `SwitchTo` 或 `UseTemporaryCamera`，演出调用 `PlayTimeline`。
+在 Hub 注册 `CameraManager.Instance`。在场景的 `CameraRig` 上配置 Cinemachine Brain、默认机位和各机位 ID。Hub 初始化后调用 `BindRig(rig)`，并在场景退出时释放绑定句柄。用 `SwitchTo(cameraId)` 选择常用机位，或用 `UseTemporaryCamera(cameraId)` 借用临时机位，释放句柄后归还画面。
+
+制作演出时启用 Timeline，在 Playable Director 上关掉 `Play On Awake` 并把 `Wrap Mode` 设为 `None`。调用 `PlayTimeline(director)` 后，可用返回的句柄等待结束或提前停止。
 
 [相机组接入方法、类图与流程图](docs/cameramanager/CameraManager.md)
 
 ## com.illu.json / com.illu.ui 用法速览
 
+把需要的 `JsonManager.Instance` 和 `UIManager.Instance` 登记到 Hub。存档写到 `Application.persistentDataPath`。读取时先查 `StreamingAssets` 下的同名文件，再查持久化目录，两处都没有时返回新对象。UI 需要启动场景中名为 `Canvas` 的活动根对象，以及 `Resources/UI/面板类名` 下的预制体。
+
 ```csharp
 using Illu.Json;
 using Illu.UI;
 
-// 存档：JsonManager（Order 10，数据层最先就绪）
 JsonManager.Instance.SaveData(myData, "SaveFile");
 MyData d = JsonManager.Instance.LoadData<MyData>("SaveFile");
 
-// 面板：UIManager（Order 20）
-//   约定：Canvas 放在场景里且名为 "Canvas"；面板预制体放 Resources/UI/面板类名
 KeySettingPanel p = UIManager.Instance.ShowPanel<KeySettingPanel>();
 UIManager.Instance.HidePanel<KeySettingPanel>();
 
@@ -168,7 +159,7 @@ AudioManager.Instance.StopAllSfx();
 
 ## com.illu.input 用法速览
 
-在项目中启用 Unity Input System，建立独立的 `Gameplay.inputactions`。在 `GameHub.RegisterManagers()` 中创建并注册 `new InputManager(gameplayActions)`。下面各段在各自对应的游戏流程或界面回调中调用。
+在项目中启用 Unity Input System，创建含 `Gameplay` 动作组的独立动作资产。将它传给 `new InputManager(gameplayActions)`，在 `GameHub.RegisterManagers()` 里保存实例并登记。示例中的 `gameHub.Input` 指这个实例。下面各段在对应的游戏流程或界面回调中调用。
 
 ```csharp
 using Illu.Input;
@@ -212,8 +203,4 @@ input.BeginRebind(interactAction, selectedBinding.Id, applied =>
 
 [输入接口、类图与时序图](docs/inputmanager/InputManager.md)
 
-存档结构（`GameData` 之类）属于**游戏业务**，请写在项目里，
-参考样板：业务 Manager 继承 `Singleton<T>`、读档放在 `OnInit()`、
-Order 排在 `JsonManager(10)` 之后。
-
-详细设计文档、时序图与验收记录见开发项目内的 `Docs/ManagerFramework.md`。
+在游戏项目中定义存档结构，例如 `GameData`。需要在业务 Manager 的 `OnInit()` 中读档时，把它的 `Order` 设在 `JsonManager`（10）之后。

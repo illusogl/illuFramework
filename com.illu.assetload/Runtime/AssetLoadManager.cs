@@ -11,6 +11,7 @@ namespace Illu.AssetLoad
     /// <remarks>调用方选择加载时机。管理器跟踪异步句柄、顺序批次和同步场景的完成状态。</remarks>
     public sealed class AssetLoadManager : Singleton<AssetLoadManager>
     {
+        #region 状态情况
         // 记录本管理器提交的异步操作，供同步切场景前检查在途工作。
         readonly List<AsyncOperation> _requests = new();
 
@@ -23,12 +24,15 @@ namespace Illu.AssetLoad
         AsyncOperation _asyncScene;
         // 同一时刻推进一个批次，依次提交它的资源请求。
         ResourceLoadBatch _batch;
+        #endregion
 
+        #region Manager 生命周期
         /// <summary>实例由 Singleton 基类创建，Hub 负责初始化与释放。</summary>
         private AssetLoadManager() { }
 
-        /// <summary>在 Demo 中先于会读取资源的 AudioManager 初始化，确保加载入口已经就绪。</summary>
+        /// <summary>先于依赖资源加载的 Manager 初始化。</summary>
         public override int Order => 5;
+
         /// <summary>记录 Hub 所在的主线程，并订阅 sceneLoaded 来确认同步场景加载完成。</summary>
         /// <remarks>同一次初始化期间重复进入时直接返回，以免重复订阅事件。</remarks>
         public override void OnInit()
@@ -39,6 +43,48 @@ namespace Illu.AssetLoad
             SceneManager.sceneLoaded += OnSceneLoaded;
         }
 
+        /// <summary>由 Hub 每帧清理已完成的 Unity 句柄，并检查批次的当前项能否结算和推进下一项。</summary>
+        /// <param name="dt">Hub 传入的帧时间。加载进度以 Unity 句柄为准。</param>
+        public override void OnTick(float dt)
+        {
+            _requests.RemoveAll(static request => request.isDone);
+
+            if (_asyncScene != null && _asyncScene.isDone)
+                _asyncScene = null;
+
+            if (_batch == null) return;
+
+            _batch.Advance();
+            if (_batch.IsDone)
+                _batch = null;
+        }
+
+        /// <summary>注销场景事件，停止批次继续提交任务，清理句柄和初始化状态。</summary>
+        /// <remarks>这会终止管理器自己的等待和跟踪。已送交 Unity 的底层异步操作由 Unity 完成。</remarks>
+        public override void OnDispose()
+        {
+            SceneManager.sceneLoaded -= OnSceneLoaded;
+            _batch?.StopScheduling();
+            _batch = null;
+            _asyncScene = null;
+            _requests.Clear();
+            _syncSceneIndex = -1;
+            _mainThreadId = 0;
+        }
+
+        /// <summary>将当前线程与 Hub 初始化时记录的主线程比对。</summary>
+        /// <returns>管理器已经初始化并且调用来自同一主线程时返回 true。</returns>
+        bool EnsureReady()
+        {
+            if (_mainThreadId != 0 && _mainThreadId == Environment.CurrentManagedThreadId)
+                return true;
+
+            Debug.LogError("[AssetLoadManager] 请在 Hub 初始化后从 Unity 主线程调用。");
+            return false;
+        }
+        #endregion
+
+        #region Resources 加载
         /// <summary>在当前调用中同步读取一项 Resources 资源，完成后直接返回该资源。</summary>
         /// <typeparam name="T">要读取的 Unity 资源类型，例如 AudioLibrary、GameObject 或 AudioClip。</typeparam>
         /// <param name="path">相对 Resources 目录的资源路径。子目录用正斜杠，路径省略文件扩展名。</param>
@@ -103,6 +149,19 @@ namespace Illu.AssetLoad
             return _batch;
         }
 
+        /// <summary>检查传给 Unity 的路径有可用内容。</summary>
+        /// <param name="path">调用方提供的资源路径。</param>
+        /// <returns>路径含有非空白字符时返回 true。</returns>
+        static bool ValidatePath(string path)
+        {
+            if (!string.IsNullOrWhiteSpace(path)) return true;
+
+            Debug.LogError("[AssetLoadManager] Resources 路径不能为空。");
+            return false;
+        }
+        #endregion
+
+        #region 场景加载
         /// <summary>通过 Unity 的同步入口提交场景请求，并等待匹配的 sceneLoaded 确认就绪。</summary>
         /// <param name="buildIndex">当前构建配置中已启用的场景索引。</param>
         /// <param name="mode">Single 替换当前场景，Additive 把目标场景叠加到现有场景。</param>
@@ -151,35 +210,6 @@ namespace Illu.AssetLoad
 
             _requests.Add(_asyncScene);
             return _asyncScene;
-        }
-
-        /// <summary>由 Hub 每帧清理已完成的 Unity 句柄，并检查批次的当前项能否结算和推进下一项。</summary>
-        /// <param name="dt">Hub 传入的帧时间。加载进度以 Unity 句柄为准。</param>
-        public override void OnTick(float dt)
-        {
-            _requests.RemoveAll(static request => request.isDone);
-
-            if (_asyncScene != null && _asyncScene.isDone)
-                _asyncScene = null;
-
-            if (_batch == null) return;
-
-            _batch.Advance();
-            if (_batch.IsDone)
-                _batch = null;
-        }
-
-        /// <summary>注销场景事件，停止批次继续提交任务，清理句柄和初始化状态。</summary>
-        /// <remarks>这会终止管理器自己的等待和跟踪。已送交 Unity 的底层异步操作由 Unity 完成。</remarks>
-        public override void OnDispose()
-        {
-            SceneManager.sceneLoaded -= OnSceneLoaded;
-            _batch?.StopScheduling();
-            _batch = null;
-            _asyncScene = null;
-            _requests.Clear();
-            _syncSceneIndex = -1;
-            _mainThreadId = 0;
         }
 
         /// <summary>匹配同步场景的完成事件。收到对应场景索引和模式后，释放这个场景请求占用的位置。</summary>
@@ -235,27 +265,6 @@ namespace Illu.AssetLoad
 
             return false;
         }
-
-        /// <summary>将当前线程与 Hub 初始化时记录的主线程比对。</summary>
-        /// <returns>管理器已经初始化并且调用来自同一主线程时返回 true。</returns>
-        bool EnsureReady()
-        {
-            if (_mainThreadId != 0 && _mainThreadId == Environment.CurrentManagedThreadId)
-                return true;
-
-            Debug.LogError("[AssetLoadManager] 请在 Hub 初始化后从 Unity 主线程调用。");
-            return false;
-        }
-
-        /// <summary>检查传给 Unity 的路径有可用内容。</summary>
-        /// <param name="path">调用方提供的资源路径。</param>
-        /// <returns>路径含有非空白字符时返回 true。</returns>
-        static bool ValidatePath(string path)
-        {
-            if (!string.IsNullOrWhiteSpace(path)) return true;
-
-            Debug.LogError("[AssetLoadManager] Resources 路径不能为空。");
-            return false;
-        }
+        #endregion
     }
 }

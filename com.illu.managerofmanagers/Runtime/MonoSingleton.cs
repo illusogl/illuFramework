@@ -1,18 +1,25 @@
 using UnityEngine;
+
 namespace ManagerOfManagers.Core
 {
+    /// <summary>供场景中的 MonoBehaviour Manager 确立单例的基类。</summary>
+    /// <typeparam name="T">继承此基类的具体 Manager 类型。</typeparam>
     [DisallowMultipleComponent]
-    public abstract class MonoSingleton<T> : MonoBehaviour , IManager where T : MonoSingleton<T>
+    public abstract class MonoSingleton<T> : MonoBehaviour, IManager where T : MonoSingleton<T>
     {
+        #region 单例
+        /// <summary>当前被认作单例的组件。</summary>
         private static T _instance;
+
+        /// <summary>获取当前组件引用。</summary>
         public static T Instance => _instance;
+
+        /// <summary>当前组件可用时为 true。</summary>
         public static bool Exists => _instance != null;
 
-        /// <summary>
-        /// 保证在场景中找到该组件的方法
-        /// </summary>
-        /// <param name="goName">放单例脚本的对象名</param>
-        /// <returns></returns>
+        /// <summary>优先使用现有组件，场景中找不到时创建对象并挂载组件。</summary>
+        /// <param name="goName">新对象的名称。为空时使用组件类型名。</param>
+        /// <returns>当前已有、从场景找到或刚创建的组件。</returns>
         public static T Ensure(string goName = null)
         {
             if (_instance != null) return _instance;
@@ -23,78 +30,74 @@ namespace ManagerOfManagers.Core
             var go = new GameObject(string.IsNullOrEmpty(goName) ? typeof(T).Name : goName);
             return go.AddComponent<T>();
         }
+
+        /// <summary>确立单例身份，发现重复组件时移除后来者。</summary>
         protected virtual void Awake()
         {
-            if(_instance != null && _instance != this)
+            if (_instance != null && _instance != this)
             {
                 Debug.LogError($"[{typeof(T).Name}] 场景中存在多个实例，已移除 {name} 上的本个重复组件。", this);
                 Destroy(this);
-                //Destroy 是延迟到帧末才真正执行 必须return
+
+                // Destroy 延迟执行，立即结束当前组件的 Awake。
                 return;
             }
+
             _instance = (T)this;
             OnSingletonAwake();
         }
+
+        /// <summary>确立单例身份后调用，供派生组件做准备。</summary>
+        protected virtual void OnSingletonAwake() { }
+
+        /// <summary>销毁的是当前单例时，清空组件引用。</summary>
         protected virtual void OnDestroy()
         {
             if (_instance == this) _instance = null;
         }
+        #endregion
 
-        /// <summary>
-        /// 是否处于激活状态。失活只改变这个标志，不会销毁组件、也不会从注册表移除。
-        /// </summary>
+        #region 激活状态
+        /// <summary>当前 Manager 处于激活状态时为 true。</summary>
         public bool IsActive { get; private set; } = true;
 
-        /// <summary>
-        /// 激活 / 失活（幂等）。只影响自己，不传播给其它 Manager。
-        /// 子类在 OnTick 首行检查 IsActive，失活期间就不会执行逻辑。
-        /// </summary>
+        /// <summary>切换当前 Manager 的激活状态。子类可在更新时读取该状态。</summary>
+        /// <param name="active">为 true 时激活，为 false 时失活。</param>
         public void SetActive(bool active)
         {
             if (IsActive == active) return;
+
             IsActive = active;
-            if (active) OnActivate();
-            else OnDeactivate();
+            if (active)
+                OnActivate();
+            else
+                OnDeactivate();
         }
 
-        /// <summary>由失活切换为激活时调用一次。</summary>
+        /// <summary>由失活切换为激活时调用。</summary>
         protected virtual void OnActivate() { }
 
-        /// <summary>由激活切换为失活时调用一次（可来回多次，不会重新 OnInit）。</summary>
+        /// <summary>由激活切换为失活时调用。</summary>
         protected virtual void OnDeactivate() { }
+        #endregion
 
-        /// <summary>
-        /// 驱动顺序 用于给ManagerHub管理调用顺序 升序调用Oninit 降序调用OnDispose
-        /// </summary>
+        #region Manager 生命周期
+        /// <summary>由具体 Manager 指定调度顺序。</summary>
         public abstract int Order { get; }
 
-        /// <summary>
-        /// 销毁函数 让ManagerHub执行销毁管理器的方法
-        /// </summary>
-        public virtual void OnDispose(){}
+        /// <summary>在 Hub 启动时准备当前 Manager。</summary>
+        public virtual void OnInit() { }
 
-        /// <summary>
-        /// Mono单例模式独有的 在Awake时候调用的方法 由于纯C#单例没这种实际 所以是Mono独有
-        /// </summary>
-        protected virtual void OnSingletonAwake() { }
+        /// <summary>接收 Hub 派发的帧更新。</summary>
+        /// <param name="dt">本帧的时间间隔，单位为秒。</param>
+        public virtual void OnTick(float dt) { }
 
-        /// <summary>
-        /// 初始化函数 让ManagerHub执行初始化管理器的方法
-        /// </summary>
-        public virtual void OnInit(){}
+        /// <summary>接收 Hub 派发的帧晚更新。</summary>
+        /// <param name="dt">本帧的时间间隔，单位为秒。</param>
+        public virtual void OnLateTick(float dt) { }
 
-        /// <summary>
-        /// 模拟LateUpdate 每帧调用管理器 让Managerhub每隔一定的间隔时间（dt）就执行的函数
-        /// 执行一定是放在Update后执行
-        /// </summary>
-        /// <param name="dt">间隔时间</param>
-        public virtual void OnLateTick(float dt){}
-        
-        /// <summary>
-        /// 模拟Update 每帧调用管理器 让Managerhub每隔一定的间隔时间（dt）就执行的函数
-        /// </summary>
-        /// <param name="dt">间隔时间 单位ms</param>
-        public virtual void OnTick(float dt){}
+        /// <summary>在 Hub 退出时释放当前 Manager 使用的资源。</summary>
+        public virtual void OnDispose() { }
+        #endregion
     }
 }
-

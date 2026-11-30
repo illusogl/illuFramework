@@ -14,6 +14,7 @@ namespace Illu.Audio
     /// </summary>
     public class AudioManager : Singleton<AudioManager>
     {
+        #region 状态情况
         public const string BgmGroup = "BGM";
         public const string UiGroup = "UI";
 
@@ -48,15 +49,15 @@ namespace Illu.Audio
         string _pendingBgm;
         AudioClip _pendingClip;
 
-        /// <summary>音频层：晚于数据层（15），早于 UI（20）与玩法。</summary>
-        public override int Order => 18;
-
         /// <summary>已经交给播放器的曲名。切歌淡出期间仍是旧曲。</summary>
         public string CurrentBgm => _currentBgm;
+
         /// <summary>BGM 播放器当前是否正在播放，包含淡入和淡出期间。</summary>
         public bool IsBgmPlaying => _bgm != null && _bgm.isPlaying;
+
         /// <summary>BGM 播放器这一刻的音量，淡变期间会逐帧变化。</summary>
         public float CurrentBgmVolume => _bgm != null ? _bgm.volume : 0f;
+
         /// <summary>池内可同时播放的声部上限。池未创建或已释放时返回 0。</summary>
         public int MaxSfxVoices => _sfxVoices?.Length ?? 0;
 
@@ -72,6 +73,11 @@ namespace Illu.Audio
                 return count;
             }
         }
+        #endregion
+
+        #region Manager 生命周期
+        /// <summary>在资源加载就绪后、UI 初始化前准备音频。</summary>
+        public override int Order => 18;
 
         /// <summary>由 Hub 创建跨场景的 BGM、UI 和 SFX 播放器，准备接收播放请求。</summary>
         /// <remarks>启动流程按需要调用 LoadDefaultLibraryAsync，播放器在库就绪后即可使用。</remarks>
@@ -89,6 +95,87 @@ namespace Illu.Audio
                 _sfxVoices[i] = CreateSource("SFX_" + i);
         }
 
+        /// <summary>由 Hub 每帧推进背景音乐淡变系数。系数降到零时切换到待播曲目，或者停止播放。</summary>
+        /// <param name="dt">Hub 传入的 Time.deltaTime，单位为秒。</param>
+        public override void OnTick(float dt)
+        {
+            if (_bgm == null) return;
+
+            if (_fadingOut)
+            {
+                _bgmFadeGain = Mathf.MoveTowards(_bgmFadeGain, 0f, dt / _fadeSeconds);
+                _bgm.volume = _bgmFadeGain * _bgmVolume;
+                if (_bgmFadeGain > 0f) return;
+
+                _fadingOut = false;
+
+                // 淡出走完后再换素材。通道音量设成零时也会走到这里。
+                if (_pendingClip != null)
+                {
+                    var name = _pendingBgm;
+                    var clip = _pendingClip;
+                    _pendingBgm = null;
+                    _pendingClip = null;
+                    StartBgm(name, clip, _fadeSeconds);
+                }
+                else
+                {
+                    _bgm.Stop();
+                    _currentBgm = null;
+                }
+                return;
+            }
+
+            if (!_fadingIn) return;
+
+            _bgmFadeGain = Mathf.MoveTowards(_bgmFadeGain, 1f, dt / _fadeSeconds);
+            _bgm.volume = _bgmFadeGain * _bgmVolume;
+            if (_bgmFadeGain < 1f) return;
+
+            _fadingIn = false;
+        }
+
+        /// <summary>停止池内音效，销毁 [Audio] 及其播放器，并清理播放器引用和曲目记录。</summary>
+        public override void OnDispose()
+        {
+            StopAllSfx();
+
+            if (_root != null)
+                GameObject.Destroy(_root);
+
+            StopTrackingLibraryRequest();
+            _startupBgm = null;
+            _library = null;
+            _root = null;
+            _bgm = null;
+            _ui = null;
+            _sfxVoices = null;
+            _voiceStartTime = null;
+            _bgmFadeGain = 0f;
+            _fadingIn = false;
+            _fadingOut = false;
+            _currentBgm = null;
+            _pendingBgm = null;
+            _pendingClip = null;
+        }
+
+        /// <summary>在 [Audio] 下创建一个新的子物体，添加默认处于 2D 模式的 AudioSource。</summary>
+        /// <param name="name">子物体在 Unity 层级中的名称。</param>
+        /// <returns>新创建的播放器组件。</returns>
+        AudioSource CreateSource(string name)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(_root.transform, false);
+
+            var source = go.AddComponent<AudioSource>();
+            source.playOnAwake = false;
+            source.loop = false;
+            source.spatialBlend = 0f;
+            return source;
+        }
+        #endregion
+
+        #region 音频库
         /// <summary>由启动流程或加载面板显式发起默认音频库加载。资源就绪后向 AudioManager 安装音频库。</summary>
         /// <returns>新请求或仍在进行的原生请求。已有音频库或加载未被接受时返回 null。</returns>
         /// <remarks>返回的句柄可用于显示加载进度。安装音频库和处理播放请求由 AudioManager 负责。</remarks>
@@ -151,8 +238,26 @@ namespace Illu.Audio
             _libraryRequest = null;
         }
 
-        // ---------------------------------------------------------------- BGM
+        /// <summary>统一查找播放素材。空库时跳过本次查找，已有库但找不到素材时记录配置错误。</summary>
+        /// <param name="group">素材所在的分组。</param>
+        /// <param name="name">分组内的音效或曲目键。</param>
+        /// <param name="clip">查找到的音频素材。</param>
+        /// <returns>查到可用的音频素材时返回 true。</returns>
+        bool TryGetClip(string group, string name, out AudioClip clip)
+        {
+            clip = null;
 
+            if (_library == null) return false;
+
+            if (_library.TryGet(group, name, out clip))
+                return true;
+
+            Debug.LogError($"[Audio] 组 {group} 缺少键 {name}");
+            return false;
+        }
+        #endregion
+
+        #region 背景音乐
         /// <summary>在音频库加载期间先记住最近一次 BGM 请求。库就绪后，空闲时直接淡入，有正在播放的曲目时先淡出再换曲。</summary>
         /// <param name="name">音频库 BGM 组中的曲目键。</param>
         /// <param name="fade">单段淡变的时长，单位为秒，最小为 0.01 秒。</param>
@@ -222,9 +327,9 @@ namespace Illu.Audio
             _fadingIn = true;
             _fadingOut = false;
         }
+        #endregion
 
-        // ---------------------------------------------------------------- SFX
-
+        #region 音效播放
         /// <summary>使用池里的一个播放器播放 2D 战斗音效。</summary>
         /// <param name="group">素材所在的分组，例如 Player。</param>
         /// <param name="name">分组内的音效键，例如 Sword_1。</param>
@@ -332,9 +437,9 @@ namespace Illu.Audio
             _nextVoice = (oldest + 1) % _sfxVoices.Length;
             return oldest;
         }
+        #endregion
 
-        // ---------------------------------------------------------------- 音量
-
+        #region 通道音量
         /// <summary>更新指定通道的音量。BGM 立即按当前淡变系数应用新值，UI 和 SFX 在发出播放请求时使用新值。</summary>
         /// <param name="channel">要调整的播放通道。</param>
         /// <param name="volume">目标音量，限制在 0 到 1。</param>
@@ -371,106 +476,6 @@ namespace Illu.Audio
                 default: return 0f;
             }
         }
-
-        // ---------------------------------------------------------------- 生命周期
-
-        /// <summary>由 Hub 每帧推进背景音乐淡变系数。系数降到零时切换到待播曲目，或者停止播放。</summary>
-        /// <param name="dt">Hub 传入的 Time.deltaTime，单位为秒。</param>
-        public override void OnTick(float dt)
-        {
-            if (_bgm == null) return;
-
-            if (_fadingOut)
-            {
-                _bgmFadeGain = Mathf.MoveTowards(_bgmFadeGain, 0f, dt / _fadeSeconds);
-                _bgm.volume = _bgmFadeGain * _bgmVolume;
-                if (_bgmFadeGain > 0f) return;
-
-                _fadingOut = false;
-
-                // 淡出走完后再换素材。通道音量设成零时也会走到这里。
-                if (_pendingClip != null)
-                {
-                    var name = _pendingBgm;
-                    var clip = _pendingClip;
-                    _pendingBgm = null;
-                    _pendingClip = null;
-                    StartBgm(name, clip, _fadeSeconds);
-                }
-                else
-                {
-                    _bgm.Stop();
-                    _currentBgm = null;
-                }
-                return;
-            }
-
-            if (!_fadingIn) return;
-
-            _bgmFadeGain = Mathf.MoveTowards(_bgmFadeGain, 1f, dt / _fadeSeconds);
-            _bgm.volume = _bgmFadeGain * _bgmVolume;
-            if (_bgmFadeGain < 1f) return;
-
-            _fadingIn = false;
-        }
-
-        /// <summary>停止池内音效，销毁 [Audio] 及其播放器，并清理播放器引用和曲目记录。</summary>
-        public override void OnDispose()
-        {
-            StopAllSfx();
-
-            if (_root != null)
-                GameObject.Destroy(_root);
-
-            StopTrackingLibraryRequest();
-            _startupBgm = null;
-            _library = null;
-            _root = null;
-            _bgm = null;
-            _ui = null;
-            _sfxVoices = null;
-            _voiceStartTime = null;
-            _bgmFadeGain = 0f;
-            _fadingIn = false;
-            _fadingOut = false;
-            _currentBgm = null;
-            _pendingBgm = null;
-            _pendingClip = null;
-        }
-
-        // ---------------------------------------------------------------- 工具
-
-        /// <summary>在 [Audio] 下创建一个新的子物体，添加默认处于 2D 模式的 AudioSource。</summary>
-        /// <param name="name">子物体在 Unity 层级中的名称。</param>
-        /// <returns>新创建的播放器组件。</returns>
-        AudioSource CreateSource(string name)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(_root.transform, false);
-
-            var source = go.AddComponent<AudioSource>();
-            source.playOnAwake = false;
-            source.loop = false;
-            source.spatialBlend = 0f;
-            return source;
-        }
-
-        /// <summary>统一查找播放素材。空库时跳过本次查找，已有库但找不到素材时记录配置错误。</summary>
-        /// <param name="group">素材所在的分组。</param>
-        /// <param name="name">分组内的音效或曲目键。</param>
-        /// <param name="clip">查找到的音频素材。</param>
-        /// <returns>查到可用的音频素材时返回 true。</returns>
-        bool TryGetClip(string group, string name, out AudioClip clip)
-        {
-            clip = null;
-
-            if (_library == null) return false;
-
-            if (_library.TryGet(group, name, out clip))
-                return true;
-
-            Debug.LogError($"[Audio] 组 {group} 缺少键 {name}");
-            return false;
-        }
+        #endregion
     }
 }
