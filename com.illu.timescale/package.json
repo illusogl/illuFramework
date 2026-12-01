@@ -1,0 +1,13 @@
+{
+    "name": "com.illu.timescale",
+    "version": "0.1.0",
+    "displayName": "Illu Time Scale",
+    "description": "管理游戏时间倍率，供菜单暂停和恢复游戏。",
+    "unity": "6000.0",
+    "author": {
+        "name": "illu"
+    },
+    "dependencies": {
+        "com.illu.managerofmanagers": "0.2.0"
+    }
+}

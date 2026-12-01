@@ -1,0 +1,13 @@
+{
+    "name": "com.illu.eventbus",
+    "version": "0.1.0",
+    "displayName": "Illu Event Bus",
+    "description": "按事件类型订阅、取消订阅和发布游戏事件。",
+    "unity": "6000.0",
+    "author": {
+        "name": "illu"
+    },
+    "dependencies": {
+        "com.illu.managerofmanagers": "0.2.0"
+    }
+}

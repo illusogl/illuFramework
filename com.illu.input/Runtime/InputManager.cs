@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Illu.EventBus;
 using ManagerOfManagers.Core;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -290,12 +291,16 @@ namespace Illu.Input
             if (index < 0)
                 return false;
 
+            var result = new EventTopic<bool>();
             try
             {
                 _rebind = action.PerformInteractiveRebinding(index);
+                if (finished != null)
+                    EventBusManager.Instance.Subscribe(result, finished);
+
                 _rebind.WithCancelingThrough("<Keyboard>/escape")
-                    .OnComplete(operation => FinishRebind(operation, finished, true))
-                    .OnCancel(operation => FinishRebind(operation, finished, false))
+                    .OnComplete(operation => FinishRebind(operation, result, true))
+                    .OnCancel(operation => FinishRebind(operation, result, false))
                     .Start();
                 return true;
             }
@@ -304,6 +309,9 @@ namespace Illu.Input
                 // 启动失败时释放已创建的操作，玩法继续保持停用。
                 _rebind?.Dispose();
                 _rebind = null;
+                if (finished != null)
+                    EventBusManager.Instance.Unsubscribe(result, finished);
+
                 throw;
             }
         }
@@ -386,14 +394,14 @@ namespace Illu.Input
 
         /// <summary>释放改绑操作并通知结果。玩法由游戏流程显式恢复。</summary>
         /// <param name="operation">本次需要释放的 Unity 改绑操作。</param>
-        /// <param name="finished">接收本次改绑结果的回调。</param>
+        /// <param name="result">本次改绑的结果主题。</param>
         /// <param name="applied">为 true 时表示已应用，为 false 时表示已取消。</param>
-        void FinishRebind(RebindingOperation operation, Action<bool> finished, bool applied)
+        void FinishRebind(RebindingOperation operation, EventTopic<bool> result, bool applied)
         {
             _rebind = null;
             // 改绑操作持有 Unity 的资源。完成和取消都通过这里释放。
             operation.Dispose();
-            finished?.Invoke(applied);
+            EventBusManager.Instance.PublishOnce(result, applied);
         }
         #endregion
 
@@ -417,7 +425,9 @@ namespace Illu.Input
         sealed class ButtonSubscription : Subscription
         {
             readonly InputAction _action;
-            readonly Action _handler;
+            /// <summary>只派发给当前按钮订阅的主题。</summary>
+            readonly EventTopic<InputAction> _pressed = new();
+            readonly Action<InputAction> _listener;
             int _pending;
 
             /// <summary>注册 Unity 动作的 performed 回调，并保存游戏侧处理方法。</summary>
@@ -426,7 +436,8 @@ namespace Illu.Input
             public ButtonSubscription(InputAction action, Action handler)
             {
                 _action = action;
-                _handler = handler;
+                _listener = _ => handler();
+                EventBusManager.Instance.Subscribe(_pressed, _listener);
                 _action.performed += OnPerformed;
             }
 
@@ -441,7 +452,7 @@ namespace Illu.Input
                 while (!IsDisposed && _pending > 0)
                 {
                     _pending--;
-                    _handler();
+                    EventBusManager.Instance.Publish(_pressed, _action);
                 }
             }
 
@@ -456,6 +467,7 @@ namespace Illu.Input
 
                 IsDisposed = true;
                 _action.performed -= OnPerformed;
+                EventBusManager.Instance.Unsubscribe(_pressed, _listener);
                 Reset();
             }
         }
@@ -464,6 +476,8 @@ namespace Illu.Input
         sealed class ValueSubscription<T> : Subscription where T : struct
         {
             readonly InputAction _action;
+            /// <summary>只派发给当前连续值订阅的主题。</summary>
+            readonly EventTopic<T> _changed = new();
             readonly Action<T> _handler;
             T _lastValue;
 
@@ -474,6 +488,7 @@ namespace Illu.Input
             {
                 _action = action;
                 _handler = handler;
+                EventBusManager.Instance.Subscribe(_changed, _handler);
             }
 
             /// <summary>在当前 Tick 读取动作值，必要时发布变化。</summary>
@@ -491,7 +506,14 @@ namespace Illu.Input
             }
 
             /// <summary>停止采样和重置通知，将订阅标记为可移出列表。</summary>
-            public override void Dispose() => IsDisposed = true;
+            public override void Dispose()
+            {
+                if (IsDisposed)
+                    return;
+
+                IsDisposed = true;
+                EventBusManager.Instance.Unsubscribe(_changed, _handler);
+            }
 
             /// <summary>更新上一次输出的值，并向订阅者通知变化。</summary>
             /// <param name="value">准备发送的当前值。</param>
@@ -502,7 +524,7 @@ namespace Illu.Input
 
                 // 先记录已发送的值，再调用业务。回调中触发暂停时可以正确重置这个值。
                 _lastValue = value;
-                _handler(value);
+                EventBusManager.Instance.Publish(_changed, value);
             }
         }
         #endregion

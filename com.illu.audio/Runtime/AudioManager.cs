@@ -1,4 +1,5 @@
 using Illu.AssetLoad;
+using Illu.EventBus;
 using ManagerOfManagers.Core;
 using UnityEngine;
 
@@ -24,6 +25,8 @@ namespace Illu.Audio
         AudioLibrary _library;
         // 默认库的原生请求也作为当前加载任务的标记，手动换库或释放时解除订阅。
         ResourceRequest _libraryRequest;
+        /// <summary>只派发默认音频库的加载完成通知。</summary>
+        readonly EventTopic<AsyncOperation> _libraryLoaded = new();
         // 默认库加载期间只保留最近一次播放请求。等拿到库后才按曲名查找素材。
         string _startupBgm;
         float _startupBgmFade;
@@ -195,8 +198,16 @@ namespace Illu.Audio
 
             // 先记住这次请求，再订阅 Unity 的完成事件，回调才能对应到正确的任务。
             _libraryRequest = request;
-            request.completed += OnDefaultLibraryLoaded;
+            EventBusManager.Instance.Subscribe(_libraryLoaded, OnDefaultLibraryLoaded);
+            request.completed += PublishDefaultLibraryLoaded;
             return request;
+        }
+
+        /// <summary>把 Unity 的完成回调发布到音频库主题。</summary>
+        /// <param name="operation">刚完成的 Unity 加载操作。</param>
+        void PublishDefaultLibraryLoaded(AsyncOperation operation)
+        {
+            EventBusManager.Instance.Publish(_libraryLoaded, operation);
         }
 
         /// <summary>接收 Unity 的加载完成通知，核对请求后校验并安装它的资源结果。</summary>
@@ -234,7 +245,8 @@ namespace Illu.Audio
         {
             if (_libraryRequest == null) return;
 
-            _libraryRequest.completed -= OnDefaultLibraryLoaded;
+            _libraryRequest.completed -= PublishDefaultLibraryLoaded;
+            EventBusManager.Instance.Unsubscribe(_libraryLoaded, OnDefaultLibraryLoaded);
             _libraryRequest = null;
         }
 

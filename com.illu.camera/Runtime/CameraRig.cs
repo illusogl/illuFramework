@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Illu.EventBus;
 using Unity.Cinemachine;
 using UnityEngine;
 
@@ -54,13 +55,13 @@ namespace Illu.Camera
         internal IReadOnlyList<CameraEntry> Cameras => _cameras;
 
         /// <summary>相机组被停用时发出的通知。场景卸载也会触发，Manager 用它来解绑。</summary>
-        internal event Action Disabled;
+        internal EventTopic<CameraRig> Disabled { get; } = new();
 
         /// <summary>通知管理器清理当前相机组的引用。</summary>
         private void OnDisable()
         {
             // 让 Manager 统一恢复相机优先级、停止演出和清掉场景引用。
-            Disabled?.Invoke();
+            EventBusManager.Instance.Publish(Disabled, this);
         }
     }
 }

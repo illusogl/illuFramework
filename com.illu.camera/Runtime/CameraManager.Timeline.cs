@@ -1,4 +1,5 @@
 using System;
+using Illu.EventBus;
 using UnityEngine;
 using UnityEngine.Playables;
 
@@ -10,6 +11,9 @@ namespace Illu.Camera
         #region 演出状态
         /// <summary>当前由 Manager 照管的演出。播放刚停止时还会保留，等 Unity 交还镜头才清空。</summary>
         private SequenceHandle _sequence;
+
+        /// <summary>把 Director 的停止回调交给 EventBus 派发。</summary>
+        private readonly EventTopic<PlayableDirector> _directorStopped = new();
 
         /// <summary>
         /// 哪一帧收到或发出了停止请求。-1 表示本次演出还没有停止。
@@ -42,7 +46,8 @@ namespace Illu.Camera
             var sequence = new SequenceHandle(director, StopSequence);
             _sequence = sequence;
             _sequenceStoppedFrame = -1;
-            director.stopped += OnDirectorStopped;
+            EventBusManager.Instance.Subscribe(_directorStopped, OnDirectorStopped);
+            director.stopped += PublishDirectorStopped;
 
             try
             {
@@ -82,6 +87,13 @@ namespace Illu.Camera
             // 收到停止通知后等后续帧。Unity 清掉播放图，或 Director 已销毁，才能完成收尾。
             if (Time.frameCount != _sequenceStoppedFrame && (director == null || !director.playableGraph.IsValid()))
                 FinishSequence();
+        }
+
+        /// <summary>把 Unity 的停止回调发布到演出主题。</summary>
+        /// <param name="director">刚停止的 Director。</param>
+        private void PublishDirectorStopped(PlayableDirector director)
+        {
+            EventBusManager.Instance.Publish(_directorStopped, director);
         }
 
         /// <summary>收到 Director 已停止的通知。</summary>
@@ -131,7 +143,8 @@ namespace Illu.Camera
 
             var sequence = _sequence;
             // 播放时才订阅，当前句柄直到 Complete 都持有 Director，可以直接解除订阅。
-            sequence.Director.stopped -= OnDirectorStopped;
+            sequence.Director.stopped -= PublishDirectorStopped;
+            EventBusManager.Instance.Unsubscribe(_directorStopped, OnDirectorStopped);
 
             // 释放占用后再发出通知，结束回调里可以开始下一次演出。
             _sequence = null;

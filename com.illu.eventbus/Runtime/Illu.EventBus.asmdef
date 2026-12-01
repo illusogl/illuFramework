@@ -1,0 +1,9 @@
+{
+    "name": "Illu.EventBus",
+    "rootNamespace": "Illu.EventBus",
+    "references": [
+        "ManagerOfManagers.Core"
+    ],
+    "autoReferenced": true,
+    "noEngineReferences": true
+}

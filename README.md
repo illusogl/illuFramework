@@ -5,22 +5,26 @@
 | 包 | Order | 依赖 |
 | --- | ---: | --- |
 | [`com.illu.managerofmanagers`](#comillumanagerofmanagers) | — | — |
-| [`com.illu.assetload`](#comilluassetload) | 5 | Core |
+| [`com.illu.eventbus`](#comillueventbus) | 3 | Core |
+| [`com.illu.assetload`](#comilluassetload) | 5 | Core、EventBus |
+| [`com.illu.objectpool`](#comilluobjectpool) | 6 | Core |
 | [`com.illu.json`](#comillujson) | 10 | Core |
-| [`com.illu.input`](#comilluinput) | 16（默认） | Core、Input System 1.20.0 |
-| [`com.illu.audio`](#comilluaudio) | 18 | Core、资源加载包 |
-| [`com.illu.ui`](#comilluui) | 20 | Core |
-| [`com.illu.camera`](#comillucamera) | 25 | Core、Cinemachine 6.6.0、Director 模块 |
+| [`com.illu.input`](#comilluinput) | 16（默认） | Core、EventBus、Input System 1.20.0 |
+| [`com.illu.audio`](#comilluaudio) | 18 | Core、EventBus、资源加载包 |
+| [`com.illu.ui`](#comilluui) | 20 | Core、EventBus |
+| [`com.illu.camera`](#comillucamera) | 25 | Core、EventBus、Cinemachine 6.6.0、Director 模块 |
 
 ## 安装
 
-Core、资源加载、JSON、音频和 UI 的最低 Unity 版本为 6000.0。输入和相机包要求 Unity 6000.6。
+Core、事件总线、资源加载、对象池、JSON、音频和 UI 的最低 Unity 版本为 6000.0。输入和相机包要求 Unity 6000.6。
 
-在 `Window → Package Manager → + → Add package from git URL` 中安装所需的包。先安装 Core，使用音频时再按资源加载包、音频包的顺序安装。项目通过 Git URL 安装时，机器需要已安装 Git。 [Unity Git 依赖说明](https://docs.unity.com/en-us/engine/6000.0/manual/packages-list/upm-git)
+在 `Window → Package Manager → + → Add package from git URL` 中安装所需的包。先安装 Core 和 EventBus，再按依赖顺序安装所需模块。使用音频时先安装资源加载包。项目通过 Git URL 安装时，机器需要已安装 Git。 [Unity Git 依赖说明](https://docs.unity.com/en-us/engine/6000.0/manual/packages-list/upm-git)
 
 ```
 https://github.com/illusogl/illuFramework.git?path=/com.illu.managerofmanagers
+https://github.com/illusogl/illuFramework.git?path=/com.illu.eventbus
 https://github.com/illusogl/illuFramework.git?path=/com.illu.assetload
+https://github.com/illusogl/illuFramework.git?path=/com.illu.objectpool
 https://github.com/illusogl/illuFramework.git?path=/com.illu.json
 https://github.com/illusogl/illuFramework.git?path=/com.illu.input
 https://github.com/illusogl/illuFramework.git?path=/com.illu.audio
@@ -40,6 +44,7 @@ Core 负责登记 Manager，并由 Hub 统一初始化、更新和释放。普�
 
 ```csharp
 using Illu.AssetLoad;
+using Illu.EventBus;
 using ManagerOfManagers.Core;
 
 public sealed class GameHub : ManagerHub
@@ -47,6 +52,7 @@ public sealed class GameHub : ManagerHub
     /// <summary>登记本项目使用的 Manager。</summary>
     protected override void RegisterManagers()
     {
+        Register(EventBusManager.Instance);
         Register(AssetLoadManager.Instance);
     }
 }
@@ -55,6 +61,14 @@ public sealed class GameHub : ManagerHub
 各实例使用不同的 `Order`。初始化、更新和晚更新按升序执行，释放按降序执行。游戏子类覆写 `Start()` 时，先调 `base.Start()`，再读取设置或发起预加载。两个单例基类提供 `SetActive(bool)`，需要暂停工作的 Manager 在更新回调中检查 `IsActive`。
 
 [类图](com.illu.managerofmanagers/README.md#类图) · [时序图](com.illu.managerofmanagers/README.md#时序图)
+
+## com.illu.eventbus
+
+`EventBusManager`（`Illu.EventBus`）按事件类型通知订阅者，可用于生命值变化、关卡结束等通知。在 `GameHub.RegisterManagers()` 内登记 `EventBusManager.Instance`，然后在 Unity 主线程调用 `Subscribe<TEvent>(listener)`、`Publish(eventData)` 和 `Unsubscribe<TEvent>(listener)`。
+
+场景加载、音频库完成、输入、UI 淡出和相机通知也由 EventBus 派发。模块为各自的请求或实例持有独立主题，主题和全局事件共用同一个字典。
+
+[接入示例和类图](com.illu.eventbus/README.md)
 
 ## com.illu.assetload
 
@@ -75,6 +89,12 @@ var batch = assets.LoadResourceBatchAsync<GameObject>(new[] { "UI/Hud", "UI/Menu
 - 切换场景使用 `LoadScene(buildIndex, mode)`、`LoadSceneAsync(buildIndex, mode)`。同步入口返回 `true` 表示已提交，场景就绪以 `sceneLoaded` 为准。异步入口返回的操作可查询 `progress`、`isDone`。
 
 [类图](com.illu.assetload/README.md#类图) · [时序图](com.illu.assetload/README.md#时序图)
+
+## com.illu.objectpool
+
+`ObjectPoolManager`（`Illu.ObjectPool`）按名字管理 Unity 的 `ObjectPool<GameObject>`。在 `GameHub.RegisterManagers()` 中登记 `ObjectPoolManager.Instance`，再用 `RegisterPool(key, pool)` 登记业务创建的池。用相同的名字调用 `Get(key)` 和 `Release(key, instance)` 借出和归还实例。
+
+[接入示例和类图](com.illu.objectpool/README.md)
 
 ## com.illu.json
 

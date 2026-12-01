@@ -1,4 +1,5 @@
 using System;
+using Illu.EventBus;
 using UnityEngine.Playables;
 
 namespace Illu.Camera
@@ -68,6 +69,9 @@ namespace Illu.Camera
         /// <summary>提前结束本次演出的回调。演出收尾后会清掉，再点跳过也不会停掉下一段演出。</summary>
         private Action<SequenceHandle> _stop;
 
+        /// <summary>本次演出专用的结束主题。</summary>
+        private readonly EventTopic<SequenceHandle> _ended = new();
+
         /// <summary>正在驱动本次演出的 Unity 播放组件。收尾后清空，避免句柄继续持有场景对象。</summary>
         internal PlayableDirector Director { get; private set; }
 
@@ -76,7 +80,19 @@ namespace Illu.Camera
         public bool IsDone { get; private set; }
 
         /// <summary>本次演出收尾后触发一次，并把当前句柄传给订阅者。晚于通知时可以直接读 IsDone。</summary>
-        public event Action<SequenceHandle> Ended;
+        public event Action<SequenceHandle> Ended
+        {
+            add
+            {
+                if (!IsDone && value != null)
+                    EventBusManager.Instance.Subscribe(_ended, value);
+            }
+            remove
+            {
+                if (value != null)
+                    EventBusManager.Instance.Unsubscribe(_ended, value);
+            }
+        }
 
         /// <summary>记录要播放的 Director 和停止回调。</summary>
         /// <param name="director">由调用方配置好的播放组件。</param>
@@ -103,9 +119,7 @@ namespace Illu.Camera
             _stop = null;
 
             // 先清掉订阅，再通知等待这次演出的调用方。
-            var ended = Ended;
-            Ended = null;
-            ended?.Invoke(this);
+            EventBusManager.Instance.PublishOnce(_ended, this);
         }
     }
 }

@@ -1,0 +1,8 @@
+{
+    "name": "Illu.TimeScale",
+    "rootNamespace": "Illu.TimeScale",
+    "references": [
+        "ManagerOfManagers.Core"
+    ],
+    "autoReferenced": true
+}

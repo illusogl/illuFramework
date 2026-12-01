@@ -149,6 +149,6 @@ public sealed class SceneCameraExample : MonoBehaviour
 - `BindRig` 一次绑定一套相机组，成功后会选中默认机位。切换场景时先释放旧绑定，再绑定新相机组。相机组停用时会自动解绑。
 - `SwitchTo` 返回 `true` 表示接受了切镜请求，混合由 Brain 负责。临时机位或演出接管画面时，调用它仍可更新稍后要用的常用机位。
 - `UseTemporaryCamera` 同时只借出一个机位。释放句柄后归还画面。调用被拒绝时返回 `null`。
-- `PlayTimeline` 一次播放一段演出。用句柄的 `Stop()` 跳过，用 `IsDone` 或 `Ended` 等待收尾。Timeline 交还画面后，仍在借用的临时机位优先，否则回到当前常用机位。播放请求被拒绝时返回 `null`。
+- `PlayTimeline` 一次播放一段演出。用句柄的 `Stop()` 跳过，用 `IsDone` 或 `Ended` 等待收尾。每个句柄的 `Ended` 由自己的 EventBus 主题派发一次。Timeline 交还画面后，仍在借用的临时机位优先，否则回到当前常用机位。播放请求被拒绝时返回 `null`。
 
 [相机模块的设计约定和源码入口](../docs/cameramanager/CameraManager.md)

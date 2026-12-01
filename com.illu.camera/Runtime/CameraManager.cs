@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Illu.EventBus;
 using ManagerOfManagers.Core;
 using Unity.Cinemachine;
 
@@ -116,17 +117,19 @@ namespace Illu.Camera
             _rig = rig;
             _binding = new RigBinding(ReleaseRig);
             // 场景被卸载或相机组被关掉时，也要走同一套解绑逻辑。
-            _rig.Disabled += OnRigDisabled;
+            EventBusManager.Instance.Subscribe(_rig.Disabled, OnRigDisabled);
             _gameplayCameraId = rig.DefaultCameraId;
             SetPreferredCamera(defaultCamera);
             return _binding;
         }
 
         /// <summary>相机组停用时释放当前绑定。</summary>
-        private void OnRigDisabled()
+        /// <param name="rig">发出停用通知的相机组。</param>
+        private void OnRigDisabled(CameraRig rig)
         {
             // 绑定成功才订阅 Disabled，解绑时先取消订阅。
-            _binding.Dispose();
+            if (_rig == rig)
+                _binding?.Dispose();
         }
 
         /// <summary>解除场景绑定，清理机位、临时镜头和在播演出。</summary>
@@ -138,7 +141,7 @@ namespace Illu.Camera
                 return;
 
             // 只要本次绑定还在，Manager 就还持有相机组的 C# 引用，可以解除订阅。
-            _rig.Disabled -= OnRigDisabled;
+            EventBusManager.Instance.Unsubscribe(_rig.Disabled, OnRigDisabled);
 
             // 先清掉场景状态。演出结束回调发生时，访问旧机位的请求会被拒绝。
             _rig = null;

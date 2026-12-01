@@ -1,4 +1,5 @@
 using System;
+using Illu.EventBus;
 using System.Collections.Generic;
 using ManagerOfManagers.Core;
 using UnityEngine;
@@ -14,6 +15,8 @@ namespace Illu.AssetLoad
         #region 状态情况
         // 记录本管理器提交的异步操作，供同步切场景前检查在途工作。
         readonly List<AsyncOperation> _requests = new();
+        /// <summary>把 Unity 场景就绪回调交给 EventBus 派发。</summary>
+        readonly EventTopic<(Scene Scene, LoadSceneMode Mode)> _sceneLoaded = new();
 
         // 由 OnInit 记录 Hub 所在的 Unity 主线程。0 表示尚未初始化或已经释放。
         int _mainThreadId;
@@ -40,7 +43,8 @@ namespace Illu.AssetLoad
             if (_mainThreadId != 0) return;
 
             _mainThreadId = Environment.CurrentManagedThreadId;
-            SceneManager.sceneLoaded += OnSceneLoaded;
+            EventBusManager.Instance.Subscribe(_sceneLoaded, OnSceneLoaded);
+            SceneManager.sceneLoaded += PublishSceneLoaded;
         }
 
         /// <summary>由 Hub 每帧清理已完成的 Unity 句柄，并检查批次的当前项能否结算和推进下一项。</summary>
@@ -63,7 +67,8 @@ namespace Illu.AssetLoad
         /// <remarks>这会终止管理器自己的等待和跟踪。已送交 Unity 的底层异步操作由 Unity 完成。</remarks>
         public override void OnDispose()
         {
-            SceneManager.sceneLoaded -= OnSceneLoaded;
+            SceneManager.sceneLoaded -= PublishSceneLoaded;
+            EventBusManager.Instance.Unsubscribe(_sceneLoaded, OnSceneLoaded);
             _batch?.StopScheduling();
             _batch = null;
             _asyncScene = null;
@@ -212,12 +217,19 @@ namespace Illu.AssetLoad
             return _asyncScene;
         }
 
-        /// <summary>匹配同步场景的完成事件。收到对应场景索引和模式后，释放这个场景请求占用的位置。</summary>
+        /// <summary>把 Unity 的加载结果发布到场景主题。</summary>
         /// <param name="scene">刚完成加载的场景。</param>
         /// <param name="mode">Unity 在回调中报告的实际加载方式。</param>
-        void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        void PublishSceneLoaded(Scene scene, LoadSceneMode mode)
         {
-            if (scene.buildIndex == _syncSceneIndex && mode == _syncSceneMode)
+            EventBusManager.Instance.Publish(_sceneLoaded, (scene, mode));
+        }
+
+        /// <summary>匹配同步场景的完成事件。收到对应场景索引和模式后，释放这个场景请求占用的位置。</summary>
+        /// <param name="loaded">刚就绪的场景和实际加载模式。</param>
+        void OnSceneLoaded((Scene Scene, LoadSceneMode Mode) loaded)
+        {
+            if (loaded.Scene.buildIndex == _syncSceneIndex && loaded.Mode == _syncSceneMode)
                 _syncSceneIndex = -1;
         }
 

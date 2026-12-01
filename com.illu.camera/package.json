@@ -6,6 +6,7 @@
     "unity": "6000.6",
     "author": { "name": "illu" },
     "dependencies": {
+        "com.illu.eventbus": "0.1.0",
         "com.unity.cinemachine": "6.6.0",
         "com.unity.modules.director": "1.0.0"
     }

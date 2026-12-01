@@ -2,6 +2,7 @@
     "name": "Illu.Input",
     "rootNamespace": "Illu.Input",
     "references": [
+        "Illu.EventBus",
         "ManagerOfManagers.Core",
         "Unity.InputSystem"
     ],

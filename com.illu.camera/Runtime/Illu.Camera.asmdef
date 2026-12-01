@@ -2,6 +2,7 @@
     "name": "Illu.Camera",
     "rootNamespace": "Illu.Camera",
     "references": [
+        "Illu.EventBus",
         "ManagerOfManagers.Core",
         "Unity.Cinemachine"
     ],

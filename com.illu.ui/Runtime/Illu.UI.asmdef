@@ -2,6 +2,7 @@
     "name": "Illu.UI",
     "rootNamespace": "Illu.UI",
     "references": [
+        "Illu.EventBus",
         "ManagerOfManagers.Core"
     ],
     "includePlatforms": [],
