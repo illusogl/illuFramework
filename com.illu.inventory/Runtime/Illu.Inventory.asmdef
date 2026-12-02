@@ -1,0 +1,7 @@
+{
+    "name": "Illu.Inventory",
+    "rootNamespace": "Illu.Inventory",
+    "references": [],
+    "autoReferenced": true,
+    "noEngineReferences": true
+}

@@ -5,6 +5,7 @@
 | 包 | Order | 依赖 |
 | --- | ---: | --- |
 | [`com.illu.managerofmanagers`](#comillumanagerofmanagers) | — | — |
+| [`com.illu.inventory`](#comilluinventory) | — | — |
 | [`com.illu.eventbus`](#comillueventbus) | 3 | Core |
 | [`com.illu.assetload`](#comilluassetload) | 5 | Core、EventBus |
 | [`com.illu.objectpool`](#comilluobjectpool) | 6 | Core |
@@ -16,12 +17,13 @@
 
 ## 安装
 
-Core、事件总线、资源加载、对象池、JSON、音频和 UI 的最低 Unity 版本为 6000.0。输入和相机包要求 Unity 6000.6。
+Core、格子背包、事件总线、资源加载、对象池、JSON、音频和 UI 的最低 Unity 版本为 6000.0。输入和相机包要求 Unity 6000.6。
 
-在 `Window → Package Manager → + → Add package from git URL` 中安装所需的包。先安装 Core 和 EventBus，再按依赖顺序安装所需模块。使用音频时先安装资源加载包。项目通过 Git URL 安装时，机器需要已安装 Git。 [Unity Git 依赖说明](https://docs.unity.com/en-us/engine/6000.0/manual/packages-list/upm-git)
+在 `Window → Package Manager → + → Add package from git URL` 中安装所需的包。有依赖的包先按表安装所需依赖。项目通过 Git URL 安装时，机器需要已安装 Git。 [Unity Git 依赖说明](https://docs.unity.com/en-us/engine/6000.0/manual/packages-list/upm-git)
 
 ```
 https://github.com/illusogl/illuFramework.git?path=/com.illu.managerofmanagers
+https://github.com/illusogl/illuFramework.git?path=/com.illu.inventory
 https://github.com/illusogl/illuFramework.git?path=/com.illu.eventbus
 https://github.com/illusogl/illuFramework.git?path=/com.illu.assetload
 https://github.com/illusogl/illuFramework.git?path=/com.illu.objectpool
@@ -61,6 +63,28 @@ public sealed class GameHub : ManagerHub
 各实例使用不同的 `Order`。初始化、更新和晚更新按升序执行，释放按降序执行。游戏子类覆写 `Start()` 时，先调 `base.Start()`，再读取设置或发起预加载。两个单例基类提供 `SetActive(bool)`，需要暂停工作的 Manager 在更新回调中检查 `IsActive`。
 
 [类图](com.illu.managerofmanagers/README.md#类图) · [时序图](com.illu.managerofmanagers/README.md#时序图)
+
+## com.illu.inventory
+
+`Inventory`（`Illu.Inventory`）管理玩家的格子背包。游戏数据持有一个背包实例，格子行列从 0 开始。堆叠物品按种类编号查找，装备实现 `IInventoryItemInstance` 并按实例 UUID 查找。两种物品都用 `RowSpan` 和 `ColumnSpan` 表示占用的行数和列数。可堆叠物品可以按坐标分成多堆。
+
+```csharp
+using Illu.Inventory;
+
+var bag = new Inventory(rows: 5, columns: 8);
+bag.TryAdd("apple", quantity: 2, rowSpan: 1, columnSpan: 2, row: 1, column: 2);
+bag.TryAdd("apple", quantity: 5, rowSpan: 1, columnSpan: 2, row: 3, column: 4);
+
+// 点中第二堆时，条目的 Quantity 为 5。
+bool found = bag.TryGetSlot(row: 3, column: 5, out InventoryEntry entry);
+bool sorted = bag.TrySort((left, right) => right.Quantity.CompareTo(left.Quantity));
+```
+
+指定行列放入物品时，坐标表示占用区域的左上角，整块空闲时创建一堆。按格取物时，物品覆盖的任意一格都可使用，数量默认为 1。按物品 ID 查找会返回同种物品的所有堆。
+
+`TrySort` 先合并同种同尺寸的堆，再按给定规则重新摆放，全部放得下时才提交布局。`TryOrganize` 也调用这个入口。
+
+[学习版与方法清单](Study/README.md#格子背包)
 
 ## com.illu.eventbus
 

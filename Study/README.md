@@ -7,6 +7,7 @@
 | 模块 | 学习版 | 类图与时序 |
 | --- | --- | --- |
 | Core | [Runtime](com.illu.managerofmanagers/Runtime) · [Editor](com.illu.managerofmanagers/Editor) | [Core](../com.illu.managerofmanagers/README.md) |
+| 格子背包 | [Runtime](com.illu.inventory/Runtime) | [方法清单](#格子背包) |
 | 事件总线 | [EventBusManager.cs](com.illu.eventbus/Runtime/EventBusManager.cs) | [EventBus](../com.illu.eventbus/README.md) |
 | 时间倍率 | [TimeScaleManager.cs](com.illu.timescale/TimeScaleManager.cs) | — |
 | 资源加载 | [Runtime](com.illu.assetload/Runtime) | [AssetLoad](../com.illu.assetload/README.md) |
@@ -229,6 +230,29 @@
 | `TemporaryCameraHandle` · `public` | `void Dispose()` | 归还有效借用，按最新常用机位恢复镜头。 |
 | `SequenceHandle` · `internal` | `SequenceHandle(PlayableDirector director, Action<SequenceHandle> stop)` · `void Complete()` | 保存 Director 和回调，或清理引用、标记完成并发出 `Ended`。 |
 | `SequenceHandle` · `public` | `void Stop()` | 请求结束本次有效播放，等待 Manager 完成收尾。 |
+
+## 格子背包
+
+`Inventory` 持有两本字典和二维格子数组。两本字典分别按物品种类编号保存堆叠列表，按实例 UUID 保存装备。多格物品占用的格子都引用同一个条目。条目记录数量、占用的行数和列数，以及左上角坐标。
+
+| 所属类型与访问级别 | 方法 | 逻辑与结果 |
+| --- | --- | --- |
+| `Inventory` · `public` | `Inventory(int rows, int columns)` | 创建指定行列数的空背包。 |
+| `Inventory` · `public` | `bool TryAdd(string itemId, int quantity, int rowSpan, int columnSpan)` | 已有同种物品且行数、列数分别一致时增加数量。首次加入时找连续空位，登记字典并填满占用区域。 |
+| `Inventory` · `public` | `bool TryAdd(string itemId, int quantity, int rowSpan, int columnSpan, int row, int column)` | 指定的整块区域空闲时，在该位置创建新堆。 |
+| `Inventory` · `public` | `bool TryAdd(IInventoryItemInstance item)` | UUID 可用且找到连续空位时登记装备实例并填格。 |
+| `Inventory` · `public` | `bool TryAdd(IInventoryItemInstance item, int row, int column)` | UUID 可用且指定的整块区域空闲时登记装备实例并填格。 |
+| `Inventory` · `public` | `bool TryRemove(string itemId, int quantity)` | 先查同种物品的总数量。足够时按格子从上到下、从左到右扣除，扣空的堆腾出整块区域。 |
+| `Inventory` · `public` | `bool TryRemove(Guid instanceId)` | 按 UUID 找到装备后从字典移除，并清空其占用区域。 |
+| `Inventory` · `public` | `bool TryRemove(int row, int column, int quantity = 1)` | 从该格找到条目。堆叠按指定数量扣除，装备在数量为 1 时取出。 |
+| `Inventory` · `public` | `bool TryFind(string itemId, out IReadOnlyList<InventoryEntry> entries)` | 按区分大小写的物品种类编号返回所有堆叠的条目。 |
+| `Inventory` · `public` | `bool TryFind(Guid instanceId, out InventoryEntry entry)` | 按 UUID 查找那一件装备的条目。 |
+| `Inventory` · `public` | `bool TryGetSlot(int row, int column, out InventoryEntry entry)` | 读取指定格子。占用格返回对应条目，空格返回 `false`。 |
+| `Inventory` · `public` | `bool TrySort(Comparison<InventoryEntry> comparison)` | 在临时数据中合并同种同尺寸的堆，再按合并后的数量等规则排序。全部摆得下才更新各堆的数量、坐标和正式格子。 |
+| `Inventory` · `public` | `bool TryOrganize(Comparison<InventoryEntry> comparison)` | 调用 `TrySort` 合并并排序，返回摆放结果。 |
+| `InventoryEntry` · `internal` | `InventoryEntry(string itemId, int quantity, int rowSpan, int columnSpan, int row, int column, IInventoryItemInstance instance)` | 记录物品编号、数量和占位信息。装备条目同时记录实例和 UUID。 |
+
+Unity 6000.6.0f1 导入包并通过正式源码的 13 组检查。正式源码和学习版在 .NET 中均通过 10 组核心检查，包括长方形占位、定点放入和取出，以及 1,000 次随机增删和排序后核对字典与格子。实测同种物品分两堆计数，按格取出只扣指定堆，同种同尺寸的堆在排序时合并。排序排布失败时，各堆数量和占位继续按原布局读取。
 
 ## 实测记录
 

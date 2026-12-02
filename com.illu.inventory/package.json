@@ -1,0 +1,10 @@
+{
+    "name": "com.illu.inventory",
+    "version": "0.1.0",
+    "displayName": "Illu Inventory",
+    "description": "格子背包数据层，支持堆叠物品、独立物品实例、长方形占位和排序。",
+    "unity": "6000.0",
+    "author": {
+        "name": "illu"
+    }
+}
